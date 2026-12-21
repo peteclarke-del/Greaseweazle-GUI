@@ -10,7 +10,7 @@ Only the repository maintainer publishes a release.
    `packaging/greaseweazle-version.txt`, its source archive checksum in
    `packaging/greaseweazle-source.sha256`, and the Python dependencies in
    `packaging/runtime-requirements.txt`.
-3. Update `README.md`, `ROADMAP.md`, `docs/CURRENT_STATUS.md`, and the in-app
+3. Update `README.md`, `ROADMAP.md`, `docs/FEATURES.md`, and the in-app
    guide for user-visible changes.
 4. Regenerate screenshots with `tools/capture_help_screenshots.sh` when the
    illustrated interface changes.

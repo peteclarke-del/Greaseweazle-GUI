@@ -1,4 +1,4 @@
-# Current implementation status
+# Features
 
 This document describes the functionality in version 0.5.0.
 

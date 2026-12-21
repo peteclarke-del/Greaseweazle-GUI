@@ -300,7 +300,7 @@ write controls remain disabled until device detection succeeds.
 
 Additional technical documentation:
 
-- [Current implementation status](docs/CURRENT_STATUS.md)
+- [Current implementation status](docs/FEATURES.md)
 - [Format and filesystem support](docs/FORMAT_SUPPORT.md)
 - [Release installation](docs/INSTALLATION.md)
 - [Maintainer release process](docs/RELEASING.md)
