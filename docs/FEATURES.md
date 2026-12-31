@@ -1,6 +1,6 @@
 # Features
 
-This document describes the functionality in version 0.5.0.
+This document describes the functionality in version 0.6.0.
 
 ## Complete workflows
 
