@@ -20,6 +20,16 @@
     </p>
   </description>
   <releases>
+    <release version="0.6.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Disk images are identified from their contents before their extension, so an Acorn ADFS image named .adf is no longer taken for an Amiga disk. Commodore, Apple II, PC, Atari ST, MSX, and Acorn images and the common track containers are recognised under any name.</li>
+          <li>Acorn ADFS S, M, and L disks are written with shorter sector gaps and a pre-erase, which fixes verification failures on some drives. Verify retries, pre-erase, and the gaps can be set when writing.</li>
+          <li>A failed write names the cylinder and head, the retries used, and the error Greaseweazle reported. A device error such as a write-protected disk is no longer reported as a successful write.</li>
+          <li>An image larger than the chosen format is refused instead of being written in part.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-11-22">
       <description>
         <ul>

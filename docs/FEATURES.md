@@ -1,6 +1,6 @@
 # Features
 
-This document describes the functionality in version 0.5.0.
+This document describes the functionality in version 0.6.0.
 
 ## Complete workflows
 
@@ -15,6 +15,8 @@ This document describes the functionality in version 0.5.0.
 - Live track, cylinder, head, sector, retry, and verification progress
 - Safe cancellation and subprocess cleanup
 - Write Image to Disk with content inspection and explicit format confirmation
+- Write options for verify retries, pre-erase and shorter Acorn ADFS sector gaps
+- Images identified by content under any extension; oversized images refused
 - Blank media creation for creatable Greaseweazle formats
 - Ready-to-use Atari FAT12 and AmigaDOS OFS blank filesystems
 - Dual-pane browser, read-only by default with a read/write switch that edits

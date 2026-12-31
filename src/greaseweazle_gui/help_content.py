@@ -185,7 +185,9 @@ HELP_TOPICS = (
             HelpSection(
                 "Before writing",
                 (
-                    "Writing overwrites the floppy in the selected drive. The application inspects content first, then uses extension and size only as a fallback. You must confirm the final Greaseweazle format from the complete manufacturer-grouped list.",
+                    "Writing overwrites the floppy in the selected drive. The application inspects content first, then uses the image size, and the extension only as a last resort, because several formats share an extension and files are often misnamed. You must confirm the final Greaseweazle format from the complete manufacturer-grouped list. A format too small to hold the image cannot be chosen.",
+                    "Verify retries per track sets how often a track is rewritten when it does not read back as written. Erase each track before writing helps on disks that held another format. Shorter sector gaps applies to Acorn ADFS S, M, and L, whose standard layout fails verification on some drives; it is on by default for those formats.",
+                    "If a write fails, the message names the cylinder and head, the retries used, and the error Greaseweazle printed.",
                     "A zipped image can be chosen as the source. The disk image inside is unpacked to a private temporary folder and inspected exactly as if it had been chosen directly. If the zip holds several disk images, choose which one to write. The zip itself is never modified.",
                     "SCP and A2R are offered as raw flux with no sector conversion. HxC HFE v1 and v3 images are recognised from their headers and their encoded tracks are written directly. This preserves more track structure than forcing a sector decode, although HFE is not a multi-revolution preservation replacement for SCP or A2R.",
                 ),

@@ -63,7 +63,11 @@ from .format_detection import (
 )
 from .hardware_tools import HardwareToolResult, run_hardware_tool
 from .help_view import HelpView
-from .image_detection import ImageFormatGuess, detect_image_format
+from .image_detection import (
+    ImageFormatGuess,
+    detect_image_format,
+    presentation_suffix,
+)
 from .image_inspector import ImageInspection, inspect_image
 from .image_sources import (
     ARCHIVE_SUFFIXES,
@@ -84,7 +88,16 @@ from .track_health import (
     build_track_health,
     build_write_health,
 )
-from .write_disk import WriteProgress, WriteResult, write_disk
+from .write_disk import (
+    TIGHT_FORMATS,
+    WriteOptions,
+    WriteProgress,
+    WriteResult,
+    default_write_options,
+    format_capacity,
+    oversize_message,
+    write_disk,
+)
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -1502,6 +1515,9 @@ class MainWindow(Adw.ApplicationWindow):
 
         def worker() -> None:
             guess = detect_image_format(image_path)
+            if guess.disk_format is not None:
+                # Ask gw for the capacity here so the dialog does not wait.
+                format_capacity(guess.disk_format.gw_format)
             GLib.idle_add(self._confirm_write_format, image_path, guess)
 
         threading.Thread(
@@ -1533,18 +1549,90 @@ class MainWindow(Adw.ApplicationWindow):
             ),
         )
         selected_format: list[str | None] = [None]
-        dialog.set_extra_child(
+        try:
+            image_size = image_path.stat().st_size
+        except OSError:
+            image_size = 0
+        retries = Gtk.SpinButton.new_with_range(0, 50, 1)
+        retries.set_tooltip_text(
+            "How many times a track is rewritten when it does not read back as written."
+        )
+        retries_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        retries_row.append(
+            Gtk.Label(label="Verify retries per track", xalign=0, hexpand=True)
+        )
+        retries_row.append(retries)
+        pre_erase = Gtk.CheckButton(label="Erase each track before writing it")
+        tight_gaps = Gtk.CheckButton(label="Shorter sector gaps (Acorn ADFS S, M, L)")
+        tight_gaps.set_tooltip_text(
+            "Writes with gap3 = 40 instead of 57. Use this when the standard "
+            "layout fails verification, usually on the last sector of a track."
+        )
+        size_warning = Gtk.Label(
+            xalign=0, wrap=True, visible=False, css_classes=["error"]
+        )
+
+        def chosen_format(format_name: str | None) -> DiskFormat | None:
+            if format_name is None:
+                return None
+            if format_name == "__raw_flux__":
+                return (
+                    guess.disk_format
+                    if guess.disk_format is not None and not guess.disk_format.gw_format
+                    else RAW_FLUX_FORMAT
+                )
+            return next(
+                (item for item in supported_formats() if item.gw_format == format_name),
+                None,
+            )
+
+        def format_selected(format_name: str | None) -> None:
+            disk_format = chosen_format(format_name)
+            verified = (
+                disk_format is not None
+                and bool(disk_format.gw_format)
+                and not disk_format.direct_write
+            )
+            defaults = (
+                default_write_options(disk_format)
+                if disk_format is not None
+                else WriteOptions()
+            )
+            retries.set_value(defaults.retries)
+            retries_row.set_sensitive(verified)
+            pre_erase.set_active(defaults.pre_erase)
+            tight_gaps.set_active(defaults.tight_gaps)
+            tight_gaps.set_sensitive(
+                disk_format is not None and disk_format.gw_format in TIGHT_FORMATS
+            )
+            refusal = (
+                oversize_message(image_size, disk_format)
+                if disk_format is not None
+                else None
+            )
+            size_warning.set_label(refusal or "")
+            size_warning.set_visible(refusal is not None)
+            dialog.set_response_enabled(
+                "write", disk_format is not None and refusal is None
+            )
+
+        options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        options_box.append(
             self._build_format_selector(
                 dialog,
                 selected_format,
                 response_id="write",
                 include_raw_flux=True,
                 initial_format=guess.disk_format,
+                on_selected=format_selected,
             )
         )
+        for widget in (size_warning, retries_row, pre_erase, tight_gaps):
+            options_box.append(widget)
+        dialog.set_extra_child(options_box)
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("write", "Write disk")
-        dialog.set_response_enabled("write", guess.disk_format is not None)
+        format_selected(selected_format[0])
         dialog.set_response_appearance("write", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
@@ -1552,24 +1640,18 @@ class MainWindow(Adw.ApplicationWindow):
         def respond(_dialog: Adw.MessageDialog, response: str) -> None:
             if response != "write" or selected_format[0] is None:
                 return
-            format_name = selected_format[0]
-            if format_name == "__raw_flux__":
-                disk_format = (
-                    guess.disk_format
-                    if guess.disk_format is not None and not guess.disk_format.gw_format
-                    else RAW_FLUX_FORMAT
-                )
-            else:
-                disk_format = next(
-                    (
-                        item
-                        for item in supported_formats()
-                        if item.gw_format == format_name
-                    ),
-                    None,
-                )
+            disk_format = chosen_format(selected_format[0])
             if disk_format is not None:
-                self._start_write(image_path, disk_format)
+                self._start_write(
+                    image_path,
+                    disk_format,
+                    WriteOptions(
+                        retries=retries.get_value_as_int(),
+                        pre_erase=pre_erase.get_active(),
+                        tight_gaps=tight_gaps.get_active(),
+                    ),
+                    presentation_suffix(image_path, disk_format, guess),
+                )
 
         dialog.connect("response", respond)
         dialog.present()
@@ -1633,7 +1715,13 @@ class MainWindow(Adw.ApplicationWindow):
         )
         dialog.present()
 
-    def _start_write(self, image_path: Path, disk_format: DiskFormat) -> None:
+    def _start_write(
+        self,
+        image_path: Path,
+        disk_format: DiskFormat,
+        options: WriteOptions | None = None,
+        image_suffix: str | None = None,
+    ) -> None:
         can_verify = bool(disk_format.gw_format) and not disk_format.direct_write
         self._reading_page.set_title(f"Writing {disk_format.label}…")
         self._reading_page.set_description(
@@ -1645,8 +1733,7 @@ class MainWindow(Adw.ApplicationWindow):
                     "Raw flux will be written directly; sector verification is "
                     "unavailable."
                     if disk_format.raw_flux
-                    else "Encoded HFE tracks will be written directly; sector "
-                    "verification is unavailable."
+                    else "The tracks stored in the image will be written as they stand."
                 )
             )
         )
@@ -1675,6 +1762,8 @@ class MainWindow(Adw.ApplicationWindow):
                     progress=report_progress,
                     controller=controller,
                     drive=self._drive,
+                    options=options,
+                    image_suffix=image_suffix,
                 )
             except Exception as error:
                 result = WriteResult(
@@ -1694,6 +1783,8 @@ class MainWindow(Adw.ApplicationWindow):
             f"Cylinder {update.cylinder}  •  Head {update.head}"
         )
         status = "Writing and verifying track" if can_verify else "Writing raw flux"
+        if update.message.startswith("Erasing"):
+            status = "Erasing track"
         if update.retry is not None:
             status += f"  •  Verification retry {update.retry}"
         self._progress_sectors.set_text(status)
@@ -2250,7 +2341,7 @@ class MainWindow(Adw.ApplicationWindow):
         if initial_format is None:
             initial_label = "Choose manufacturer and format…"
         elif initial_format.direct_write and not initial_format.raw_flux:
-            initial_label = "HxC — HFE container (direct track write)"
+            initial_label = f"{initial_format.label} (direct track write)"
         elif not initial_format.gw_format:
             initial_label = "Raw formats — raw flux (no conversion)"
         else:

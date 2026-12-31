@@ -141,11 +141,33 @@ device details, and per-track results.
 
 1. Select **Write disk** and open a local image file.
 2. The app first examines the image contents. If that is inconclusive, it uses
-   the extension and image size as a fallback.
+   the image size, and the extension only as a last resort. An extension
+   proves little: `.adf` is both Amiga and Acorn ADFS, and `.dsk` and `.img`
+   are used for almost anything.
 3. Confirm or replace the suggested format using the complete manufacturer-
-   grouped list from the installed Greaseweazle version.
-4. Confirm the destructive operation. The app shows live track, cylinder, head,
+   grouped list from the installed Greaseweazle version. A format too small
+   for the image cannot be chosen, because gw would write what fits and drop
+   the rest without saying so.
+4. Adjust the write options if needed: verify retries per track (8 by
+   default), erasing each track before writing it, and shorter sector gaps
+   for Acorn ADFS S, M and L.
+5. Confirm the destructive operation. The app shows live track, cylinder, head,
    and verification progress, then reports **Complete** and returns to the menu.
+
+Recognised from contents: AmigaDOS; Acorn DFS and ADFS S, M, L, D and E;
+Commodore 1541, 1571 and 1581; Apple II DOS 3.3 and ProDOS in either sector
+order; FAT disks for PC, Atari ST and MSX; and SCP, A2R, HFE, IMD, Teledisk,
+CPC DSK, MSA and IPF containers. When an image is recognised but misnamed, gw
+is given it under the suffix that matches its contents, since gw decides the
+order of sides and sectors from the suffix. The file itself is not renamed.
+
+The stock ADFS S, M and L layouts leave very little spare room on a track and
+fail verification on some drives, usually on the last sector. The shorter gaps
+(gap3 of 40 in place of 57) and the pre-erase are on by default for those
+formats. The definitions are in `src/greaseweazle_gui/diskdefs/acorn_tight.cfg`.
+
+If a write fails, the message names the cylinder and head, the retries used
+and the error Greaseweazle printed; the full output is below it.
 
 Raw SCP and A2R captures are offered as **raw flux (no conversion)** so unusual
 tracks and copy protection are retained when written back.
@@ -249,13 +271,13 @@ manager.
 Remove it with `sudo apt remove greaseweazlegui`. User disk images, capture
 reports, and application data are not removed.
 
-The `greaseweazle_gui-0.5.0-py3-none-any.whl` wheel is also attached for
+The `greaseweazle_gui-0.6.0-py3-none-any.whl` wheel is also attached for
 developers. It does not install GTK, libadwaita, the Greaseweazle host tools,
 desktop metadata, or device rules, so normal desktop users should install the
 `.deb` package.
 
 Maintainers create a release by updating the version in `pyproject.toml`,
-merging the release commit, and pushing a matching tag such as `v0.5.0`. The
+merging the release commit, and pushing a matching tag such as `v0.6.0`. The
 release workflow tests the exact tag, builds and installs a package on Ubuntu
 24.04 and on Ubuntu 26.04, generates SHA-256 checksums, and publishes all files to GitHub Releases.
 

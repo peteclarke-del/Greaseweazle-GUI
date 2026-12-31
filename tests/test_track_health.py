@@ -74,6 +74,26 @@ class TrackHealthTests(unittest.TestCase):
         self.assertEqual(report.tracks[0].condition, TrackCondition.RECOVERED)
         self.assertEqual(report.tracks[1].condition, TrackCondition.GOOD)
 
+    def test_pre_erase_lines_are_not_counted_as_write_attempts(self) -> None:
+        report = build_write_health(
+            (
+                WriteProgress(0.5, 0, 0, 1, 2, None, "Erasing Track"),
+                WriteProgress(0.5, 0, 0, 1, 2, None, "Writing Track"),
+                WriteProgress(1.0, 0, 1, 2, 2, None, "Erasing Track"),
+                WriteProgress(1.0, 0, 1, 2, 2, None, "Writing Track"),
+                WriteProgress(1.0, 0, 1, 2, 2, None, "Erasing Track"),
+                WriteProgress(1.0, 0, 1, 2, 2, "1", "Writing Track (Retry #1)"),
+            ),
+            succeeded=True,
+        )
+
+        self.assertIsNotNone(report)
+        assert report is not None
+        self.assertEqual(report.tracks[0].condition, TrackCondition.GOOD)
+        self.assertEqual(report.tracks[0].attempts, 1)
+        self.assertEqual(report.tracks[1].condition, TrackCondition.RECOVERED)
+        self.assertEqual(report.tracks[1].attempts, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

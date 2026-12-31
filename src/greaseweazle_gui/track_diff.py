@@ -33,8 +33,12 @@ def _gw_python() -> str:
         try:
             with open(executable, "rb") as handle:
                 first = handle.readline().decode("utf-8", "replace").strip()
+            # The packaged gw is a shell wrapper around this interpreter,
+            # which already has the Greaseweazle modules on its path.
             if first.startswith("#!"):
-                return first[2:].split()[0]
+                interpreter = first[2:].split()[0]
+                if "python" in interpreter.rsplit("/", 1)[-1]:
+                    return interpreter
         except OSError:
             pass
     return sys.executable
