@@ -21,7 +21,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-greaseweazle_gui = ["help_images/*.png"]
+greaseweazle_gui = ["help_images/*.png", "diskdefs/*.cfg"]
 
 [tool.ruff]
 target-version = "py310"

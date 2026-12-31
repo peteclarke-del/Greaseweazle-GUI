@@ -96,7 +96,12 @@ def build_write_health(
         grouped.setdefault((update.cylinder, update.head), []).append(update)
     final_key = (updates[-1].cylinder, updates[-1].head)
     tracks: list[TrackHealth] = []
-    for (cylinder, head), attempts in sorted(grouped.items()):
+    for (cylinder, head), lines in sorted(grouped.items()):
+        # With --pre-erase gw prints an erase line before each write, which
+        # is not another attempt at the track.
+        attempts = [
+            item for item in lines if not item.message.startswith("Erasing")
+        ] or lines
         final = attempts[-1]
         retried = len(attempts) > 1 or any(item.retry for item in attempts)
         failed = not succeeded and (cylinder, head) == final_key
