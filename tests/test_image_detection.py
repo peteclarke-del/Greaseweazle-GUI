@@ -365,6 +365,42 @@ class ImageDetectionTests(unittest.TestCase):
                 self.assertFalse(guess.disk_format.raw_flux)
                 self.assertEqual(guess.disk_format.suffix, suffix)
 
+    def test_a2r_version_2_is_not_offered_as_readable_flux(self) -> None:
+        guess = self.detect("disk.img", b"A2R2\xff\n\r\n")
+
+        self.assertIsNone(guess.disk_format)
+
+    def test_fat_size_mismatch_is_explained(self) -> None:
+        guess = self.detect("disk.img", fat_boot(80, 2, 18, b"\xeb\x3c\x90"), 737280)
+
+        self.assert_format(guess, "ibm.1440")
+        self.assertIn("truncated or padded", guess.explanation)
+
+    def test_double_sided_dfs_named_ssd_is_recognised(self) -> None:
+        side = dfs_catalogue(800).ljust(2560, b"\0")
+
+        guess = self.detect("disc.ssd", side + side, 409600)
+
+        self.assert_format(guess, "acorn.dfs.ds80")
+
+    def test_extension_is_not_believed_for_an_image_it_cannot_hold(self) -> None:
+        for name, size in (("d.adl", 819200), ("d.d64", 819200), ("d.ads", 327680)):
+            with self.subTest(name=name):
+                guess = self.detect(name, b"\xff", size)
+                self.assertIsNone(guess.disk_format)
+                self.assertIn("too large", guess.explanation)
+
+    def test_blank_80_track_ssd_gets_the_80_track_format(self) -> None:
+        guess = self.detect("blank.ssd", b"\xff", 204800)
+
+        self.assert_format(guess, "acorn.dfs.ss80", "extension")
+
+    def test_empty_file_is_not_a_disk_image(self) -> None:
+        guess = self.detect("empty.d64", b"")
+
+        self.assertIsNone(guess.disk_format)
+        self.assertIn("empty", guess.explanation)
+
     def test_a2r_keeps_its_own_suffix(self) -> None:
         guess = self.detect("disk.a2r", b"A2R3\xff\n\r\n")
 

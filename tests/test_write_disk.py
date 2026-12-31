@@ -176,6 +176,27 @@ class WriteDiskTests(unittest.TestCase):
         self.assertIsNone(oversize_message(327680, ADFS_M))
         self.assertIsNone(oversize_message(163840, ADFS_M))
 
+    @patch("greaseweazle_gui.write_disk.format_capacity", return_value=196608)
+    def test_d64_error_bytes_are_not_counted_as_data(self, _capacity: object) -> None:
+        d64 = DiskFormat("1541", "", "commodore.1541", ".d64", 40, 1, 21)
+
+        self.assertIsNone(oversize_message(197376, d64))
+        self.assertIsNotNone(oversize_message(349696, d64))
+
+    @patch("greaseweazle_gui.write_disk.subprocess.Popen")
+    @patch("greaseweazle_gui.write_disk.shutil.which", return_value="/usr/bin/gw")
+    def test_command_failure_with_a_zero_exit_is_a_failure(
+        self, _which: object, popen: Mock
+    ) -> None:
+        popen.return_value = fake_process(
+            ["Writing c=0-79:h=0\n", "Command Failed: Disk is write protected\n"]
+        )
+
+        result = write_disk(Path("disc.adf"), ADFS_M)
+
+        self.assertFalse(result.succeeded)
+        self.assertIn("Greaseweazle reported: Disk is write protected", result.summary)
+
     @patch("greaseweazle_gui.write_disk.format_capacity", return_value=None)
     def test_unknown_capacity_does_not_block_a_write(self, _capacity: object) -> None:
         self.assertIsNone(oversize_message(10**9, ADFS_M))

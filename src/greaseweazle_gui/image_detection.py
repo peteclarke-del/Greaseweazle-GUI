@@ -217,12 +217,15 @@ def _dfs_format(
         return None
     tracks = sectors // 10
     second_side = _dfs_sectors(header[_DFS_TRACK : _DFS_TRACK + 512])
+    interleaved = second_side == sectors and image_size > sectors * 256
     if extension == ".dsd":
         double_sided = True
     elif extension == ".ssd":
-        double_sided = False
+        # Too big for one side and a second catalogue a track in: it is a
+        # double-sided image under the wrong name.
+        double_sided = interleaved and image_size > 800 * 256
     else:
-        double_sided = second_side == sectors and image_size > sectors * 256
+        double_sided = interleaved
     sides = 2 if double_sided else 1
     explanation = f"DFS catalogue: {tracks} tracks, "
     if image_size > sectors * 256 * sides:
@@ -280,7 +283,9 @@ def _container_format(data: bytes, extension: str) -> DiskFormat | None:
     )
 
 
-def _fat_format(data: bytes, extension: str) -> tuple[DiskFormat, str] | None:
+def _fat_format(
+    data: bytes, size: int, extension: str
+) -> tuple[DiskFormat, str] | None:
     """Match a FAT boot sector's geometry to an Atari ST, PC or MSX format.
 
     The families share most layouts, so the choice comes from the extension,
@@ -305,10 +310,17 @@ def _fat_format(data: bytes, extension: str) -> tuple[DiskFormat, str] | None:
                 and (item.cylinders, item.heads, item.sectors_per_track) == geometry
             ):
                 cylinders, heads, sectors = geometry
-                return item, (
+                explanation = (
                     f"FAT boot sector: {cylinders} cylinders, {heads} heads, "
                     f"{sectors} sectors/track"
                 )
+                expected = cylinders * heads * sectors * 512
+                if len(data) >= 512 and size != expected:
+                    explanation += (
+                        f"; that is {expected:,} bytes but the image is "
+                        f"{size:,}, so it may be truncated or padded"
+                    )
+                return item, explanation
     return None
 
 
@@ -441,6 +453,21 @@ _EXTENSION_DEFAULTS = {
     ".sf7": "sega.sf7000",
 }
 
+# The largest image each extension can name. Commodore images may carry one
+# error byte per sector after the data.
+_EXTENSION_LIMITS = {
+    ".ssd": 80 * 10 * 256,
+    ".dsd": 80 * 2 * 10 * 256,
+    ".ads": 163840,
+    ".adm": 327680,
+    ".adl": 655360,
+    ".do": 143360,
+    ".po": 143360,
+    ".d64": 197376,
+    ".d71": 351062,
+    ".d81": 822400,
+}
+
 # Enough to reach every structure checked below on any sector image; flux and
 # track containers are identified from their first bytes.
 _READ_LIMIT = 4 * 1024 * 1024
@@ -475,7 +502,8 @@ def _raw_flux_guess(data: bytes, extension: str) -> ImageFormatGuess | None:
             f"SCP raw-flux track table: {cylinders} cylinders, {heads} "
             f"{'head' if heads == 1 else 'heads'}; no conversion will be applied",
         )
-    if data[:4] in {b"A2R2", b"A2R3"}:
+    # gw reads only version 3 of the format.
+    if data[:8] == b"A2R3\xff\n\r\n":
         return ImageFormatGuess(
             DiskFormat(
                 RAW_FLUX_FORMAT.label,
@@ -545,7 +573,7 @@ def _content_guess(data: bytes, size: int, extension: str) -> ImageFormatGuess |
         guess := named(apple[0], "content", apple[1])
     ):
         return guess
-    if fat := _fat_format(data, extension):
+    if fat := _fat_format(data, size, extension):
         return ImageFormatGuess(fat[0], "content", fat[1])
     if (dfs := _dfs_format(data, size, extension)) and (
         guess := named(dfs[0], "content", dfs[1])
@@ -603,9 +631,17 @@ def _extension_guess(size: int, extension: str) -> ImageFormatGuess:
             "unknown",
             "The .hfe filename does not contain a valid HxC HFE v1 or v3 header.",
         )
-    if (name := _EXTENSION_DEFAULTS.get(extension)) and (
-        disk_format := _find_format(name)
-    ):
+    if extension in _EXTENSION_LIMITS and size > _EXTENSION_LIMITS[extension]:
+        return ImageFormatGuess(
+            None,
+            "unknown",
+            f"The image is {size:,} bytes, which is too large for the "
+            f"{extension} extension, and its contents were not recognised.",
+        )
+    name = _EXTENSION_DEFAULTS.get(extension)
+    if extension in {".ssd", ".dsd"} and size > _EXTENSION_LIMITS[extension] // 2:
+        name = f"{name}80"
+    if name and (disk_format := _find_format(name)):
         return ImageFormatGuess(
             disk_format,
             "extension",
@@ -628,6 +664,8 @@ def detect_image_format(path: Path) -> ImageFormatGuess:
         return ImageFormatGuess(
             None, "error", f"The image could not be opened: {error}"
         )
+    if size == 0:
+        return ImageFormatGuess(None, "unknown", "The image file is empty.")
     extension = path.suffix.lower()
     guess = (
         _content_guess(data, size, extension)

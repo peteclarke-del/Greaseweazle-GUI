@@ -88,7 +88,13 @@ def oversize_message(image_size: int, disk_format: DiskFormat) -> str | None:
     if not disk_format.gw_format or disk_format.direct_write:
         return None
     capacity = format_capacity(disk_format.gw_format)
-    if capacity is None or image_size <= capacity:
+    if capacity is None:
+        return None
+    allowed = capacity
+    if disk_format.gw_format.startswith("commodore.15"):
+        # A D64 or D71 may end with one error byte per sector, which gw skips.
+        allowed += capacity // 256
+    if image_size <= allowed:
         return None
     return (
         f"The image is {image_size:,} bytes but {disk_format.label} holds only "
@@ -280,7 +286,9 @@ def write_disk(
             output,
             progress=tuple(progress_updates),
         )
-    if process_result.return_code != 0:
+    # gw catches a device error such as a write-protected disk, prints
+    # "Command Failed" and still exits with 0.
+    if process_result.return_code != 0 or _COMMAND_FAILED.search(output):
         return WriteResult(
             False,
             describe_write_failure(output, tuple(progress_updates)),
