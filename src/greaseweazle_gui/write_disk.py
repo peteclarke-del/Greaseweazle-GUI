@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -198,7 +199,26 @@ def write_disk(
     drive: str | None = None,
     tracks: str | None = None,
     options: WriteOptions | None = None,
+    image_suffix: str | None = None,
 ) -> WriteResult:
+    """Write an image with gw.
+
+    gw chooses how to read an image from its suffix. ``image_suffix`` names
+    the suffix that matches the contents when the file's own does not; gw is
+    then given a link with that suffix, and the file itself is left alone.
+    """
+    if image_suffix is not None:
+        with tempfile.TemporaryDirectory(prefix="greaseweazle-write-") as folder:
+            link = Path(folder) / f"image{image_suffix}"
+            try:
+                link.symlink_to(image_path.resolve())
+            except OSError as error:
+                return WriteResult(
+                    False, f"The image could not be prepared for writing: {error}"
+                )
+            return write_disk(
+                link, disk_format, timeout, progress, controller, drive, tracks, options
+            )
     executable = shutil.which("gw")
     if executable is None:
         return WriteResult(False, "The Greaseweazle host tool (‘gw’) is unavailable.")

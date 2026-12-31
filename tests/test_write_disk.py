@@ -120,6 +120,33 @@ class WriteDiskTests(unittest.TestCase):
             ],
         )
 
+    @patch("greaseweazle_gui.write_disk.format_capacity", return_value=None)
+    @patch("greaseweazle_gui.write_disk.subprocess.Popen")
+    @patch("greaseweazle_gui.write_disk.shutil.which", return_value="/usr/bin/gw")
+    def test_misnamed_image_reaches_gw_under_the_suffix_of_its_contents(
+        self, _which: object, popen: Mock, _capacity: object
+    ) -> None:
+        seen: dict[str, object] = {}
+
+        def run(command: list[str], **_kwargs: object) -> Mock:
+            link = Path(command[-1])
+            seen["suffix"] = link.suffix
+            seen["content"] = link.read_bytes()
+            return fake_process(["All tracks verified\n"])
+
+        popen.side_effect = run
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / "game.img"
+            image.write_bytes(b"1581 image")
+            d81 = DiskFormat("1581", "", "commodore.1581", ".d81", 80, 2, 10)
+
+            result = write_disk(image, d81, image_suffix=".d81")
+
+            self.assertTrue(image.exists())
+        self.assertTrue(result.succeeded)
+        self.assertEqual(seen, {"suffix": ".d81", "content": b"1581 image"})
+        self.assertFalse(Path(popen.call_args.args[0][-1]).exists())
+
     def test_tight_definitions_cover_each_format_they_replace(self) -> None:
         definitions = TIGHT_DISKDEFS.read_text()
 
