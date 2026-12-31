@@ -74,8 +74,86 @@ def _atari_geometry(header: bytes) -> tuple[int, int, int] | None:
     return total_sectors // track_sectors, heads, sectors_per_track
 
 
+_ADFS_SECTOR = 256
+_ADFS_FORMATS = {
+    640: ("acorn.adfs.160", "S"),
+    1280: ("acorn.adfs.320", "M"),
+    2560: ("acorn.adfs.640", "L"),
+}
+_AMIGA_SIZES = {
+    80 * 2 * 11 * 512: "amiga.amigados",
+    80 * 2 * 22 * 512: "amiga.amigados_hd",
+}
+_DFS_TRACK = 10 * 256
+
+
+def _adfs_format(header: bytes, image_size: int) -> tuple[str, str] | None:
+    """Identify an old-map ADFS S, M or L image from its root directory.
+
+    The root directory starts at sector 2 with a sequence byte followed by
+    "Hugo". The free-space map holds the disc size in sectors at 0xFC. The
+    image size decides the format, since that is what has to fit on the disc.
+    """
+    if header[0x201:0x205] != b"Hugo" or image_size % _ADFS_SECTOR:
+        return None
+    found = _ADFS_FORMATS.get(image_size // _ADFS_SECTOR)
+    if found is None:
+        return None
+    name, letter = found
+    declared = int.from_bytes(header[0xFC:0xFF], "little")
+    explanation = (
+        f"ADFS root directory and {image_size // 1024} KB image size (ADFS {letter})"
+    )
+    if declared != image_size // _ADFS_SECTOR:
+        explanation += (
+            f"; the free-space map declares {declared} sectors, so the image "
+            "may be truncated or padded"
+        )
+    return name, explanation
+
+
+def _dfs_sectors(catalogue: bytes) -> int | None:
+    """Return the sector count from a plausible DFS catalogue, else ``None``."""
+    if len(catalogue) < 512:
+        return None
+    if catalogue[0x105] % 8 or catalogue[0x105] > 31 * 8:
+        return None
+    if any(byte & 0x80 or 0 < byte < 0x20 for byte in catalogue[:8]):
+        return None
+    sectors = (catalogue[0x106] & 0x03) << 8 | catalogue[0x107]
+    return sectors if sectors in (400, 800) else None
+
+
+def _dfs_format(
+    header: bytes, image_size: int, extension: str
+) -> tuple[str, str] | None:
+    """Identify a DFS image from the catalogue in sectors 0 and 1.
+
+    DFS has no signature, so the catalogue must be well formed and declare a
+    40 or 80 track disc. A .dsd image interleaves the two sides by track, which
+    puts the second catalogue one track into the file.
+    """
+    sectors = _dfs_sectors(header[:512])
+    if sectors is None:
+        return None
+    tracks = sectors // 10
+    second_side = _dfs_sectors(header[_DFS_TRACK : _DFS_TRACK + 512])
+    if extension == ".dsd":
+        double_sided = True
+    elif extension == ".ssd":
+        double_sided = False
+    else:
+        double_sided = second_side == sectors and image_size > sectors * 256
+    if image_size > sectors * 256 * (2 if double_sided else 1):
+        return None
+    name = (
+        "acorn.dfs." + ("ds" if double_sided else "ss") + ("80" if tracks == 80 else "")
+    )
+    sides = "double-sided" if double_sided else "single-sided"
+    return name, f"DFS catalogue: {tracks} tracks, {sides}"
+
+
 _EXTENSION_DEFAULTS = {
-    ".adf": "amiga.amigados",
     ".ssd": "acorn.dfs.ss",
     ".dsd": "acorn.dfs.ds",
     ".ads": "acorn.adfs.160",
@@ -104,17 +182,19 @@ def detect_image_format(path: Path) -> ImageFormatGuess:
             None, "error", f"The image could not be opened: {error}"
         )
 
+    extension = path.suffix.lower()
+
     if header[:3] == b"DOS":
-        name = {
-            80 * 2 * 11 * 512: "amiga.amigados",
-            80 * 2 * 22 * 512: "amiga.amigados_hd",
-        }.get(size)
+        name = _AMIGA_SIZES.get(size)
         if name and (disk_format := _find_format(name)) is not None:
             return ImageFormatGuess(
                 disk_format,
                 "content",
                 f"AmigaDOS signature and {size // 1024} KB image size",
             )
+
+    if (adfs := _adfs_format(header, size)) and (disk_format := _find_format(adfs[0])):
+        return ImageFormatGuess(disk_format, "content", adfs[1])
 
     geometry = _atari_geometry(header)
     if geometry is not None:
@@ -179,18 +259,30 @@ def detect_image_format(path: Path) -> ImageFormatGuess:
             "AppleSauce A2R raw-flux image; no conversion will be applied",
         )
 
-    extension = path.suffix.lower()
+    if (dfs := _dfs_format(header, size, extension)) and (
+        disk_format := _find_format(dfs[0])
+    ):
+        return ImageFormatGuess(disk_format, "content", dfs[1])
+
     if extension == ".adf":
-        name = {
-            80 * 2 * 11 * 512: "amiga.amigados",
-            80 * 2 * 22 * 512: "amiga.amigados_hd",
-        }.get(size, "amiga.amigados")
-        if disk_format := _find_format(name):
+        # .adf is used for both Amiga and Acorn ADFS images, so the extension
+        # alone says nothing. Without a signature only the size can decide.
+        name = _AMIGA_SIZES.get(size) or {
+            80 * 2 * 5 * 1024: "acorn.adfs.800",
+            80 * 2 * 10 * 1024: "acorn.adfs.1600",
+        }.get(size)
+        if name and (disk_format := _find_format(name)):
             return ImageFormatGuess(
                 disk_format,
                 "extension",
                 f"Guessed from .adf extension and {size // 1024} KB image size",
             )
+        return ImageFormatGuess(
+            None,
+            "unknown",
+            f"A {size // 1024} KB .adf image is neither a standard Amiga disk "
+            "nor a recognised Acorn ADFS disc.",
+        )
     if extension == ".st":
         size_formats = {
             80 * 1 * 9 * 512: "atarist.360",
